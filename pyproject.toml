@@ -1,0 +1,38 @@
+[project]
+name = "formcheck-backend"
+version = "0.1.0"
+description = "FormCheck 웹과 앱이 함께 쓰는 계정과 운동 기록 API"
+requires-python = ">=3.14"
+# 의존성 버전을 고정합니다. 올릴 때는 변경 내역을 확인하고 테스트를 통과시킨 뒤 함께 올립니다.
+dependencies = [
+    "alembic==1.20.1",
+    "fastapi==0.166.0",
+    "psycopg[binary]==3.3.10",
+    "pyjwt==2.15.1",
+    "python-dotenv==1.2.4",
+    "sqlalchemy==2.1.10",
+    "uvicorn[standard]==0.56.0",
+]
+
+# uv run <이름>으로 실행하는 명령입니다.
+[project.scripts]
+formcheck-api = "formcheck.api.server:main"
+formcheck-migrate = "formcheck.db.migrate:main"
+formcheck-seed-dev = "formcheck.db.seed_dev:main"
+
+[dependency-groups]
+dev = [
+    "httpx2==2.18.1",
+    "pytest==9.2.0",
+]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["formcheck"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"

@@ -1,0 +1,25 @@
+# 의존성과 실행 결과
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+coverage/
+.coverage
+*.log
+
+# 비밀값이 들어가는 환경 파일. 변수 이름만 담은 예시 파일은 저장소에 둡니다.
+.env
+.env.*
+!.env.example
+
+# 인증서와 키
+*.pem
+*.key
+*.p12
+*.pfx
+
+# 로컬 DB 데이터와 개인 개발 도구 설정
+docker/data/
+.idea/
+.vscode/
+.DS_Store

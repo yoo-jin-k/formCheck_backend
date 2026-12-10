@@ -1,0 +1,20 @@
+# 로컬 개발용 PostgreSQL입니다. 운영 DB 구성으로 사용하지 않습니다.
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: formcheck
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD를 .env에 설정해주세요}
+      POSTGRES_DB: formcheck
+    ports:
+      # 다른 로컬 PostgreSQL과 겹치지 않도록 5433을 사용합니다.
+      - "5433:5432"
+    volumes:
+      - ./docker/data:/var/lib/postgresql/data
+      # 최초 생성 시 자동 테스트 전용 DB를 함께 만듭니다.
+      - ./docker/init-test-db.sql:/docker-entrypoint-initdb.d/init-test-db.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U formcheck -d formcheck"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
