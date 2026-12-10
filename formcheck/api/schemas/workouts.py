@@ -37,6 +37,11 @@ Seconds = _number(0, 24 * 60 * 60)
 Angle = _number(0, 360)
 # 중량은 화면 입력과 같은 0~1000kg 범위입니다. 입력하지 않은 경우 null입니다.
 LoadKg = _number(0, 1000)
+# 정규화 깊이는 기준 자세에서 내려간 거리를 어깨에서 발목까지 길이로 나눈 비율입니다. 실제 동작은 1을 넘지 않지만 측정 흔들림을 고려해 5까지 받습니다.
+Depth = _number(0, 5)
+# 상체 기울기는 어깨와 엉덩이를 이은 선이 수직선에서 기운 각도라 0~180도 범위입니다.
+TorsoLean = _number(0, 180)
+Assessment = Literal["within", "outside", "hold"]
 EventKind = Literal["완료 반복", "판단 보류", "깊이 경고"]
 Equipment = Literal["맨몸", "덤벨", "바벨", "케틀벨", "머신", "기타"]
 Source = Literal["영상 분석", "실시간 코칭"]
@@ -52,6 +57,10 @@ class Event(BaseModel):
     end: Seconds | None = None
     peak: Seconds | None = None
     angle: Angle | None = None
+    # 완료 반복의 자세 지표입니다. 측정하지 못한 값은 프론트가 보내지 않습니다.
+    depth: Depth = None  # type: ignore[assignment]
+    torsoLean: TorsoLean = None  # type: ignore[assignment]
+    assessment: Assessment = None  # type: ignore[assignment]
     # 영상 분석의 완료 반복은 안내 문구가 없을 수 있습니다.
     message: Annotated[str, Field(max_length=500)] | None = None
 

@@ -37,6 +37,16 @@ def test_video_analysis_records_without_targets_are_accepted(api):
     assert response.json()["sets"][0]["events"][0]["angle"] == 92.5
 
 
+def test_repetition_form_metrics_are_stored_as_sent(api):
+    token = api.signup()["accessToken"]
+    event = {"kind": "완료 반복", "start": 0.5, "end": 2, "peak": 1.25, "angle": 87.3,
+             "depth": 0.17, "torsoLean": 31.3, "assessment": "within"}
+    response = api.request("POST", "/api/v1/workouts", token=token, body=live_workout(
+        sets=[{"count": 1, "equipment": "바벨", "loadKg": 60, "events": [event]}]))
+    assert response.status_code == 201
+    assert response.json()["sets"][0]["events"][0] == event
+
+
 def test_invalid_workouts_are_rejected_with_the_failing_fields(api):
     token = api.signup()["accessToken"]
     for body in [
@@ -47,6 +57,10 @@ def test_invalid_workouts_are_rejected_with_the_failing_fields(api):
         live_workout(sets=[{"count": 1, "events": [{"kind": "알 수 없음", "start": 0}]}]),
         live_workout(sets=[{"count": "10", "events": []}]),
         live_workout(sets=[{"count": 1, "equipment": None, "events": []}]),
+        live_workout(sets=[{"count": 1, "events": [{"kind": "완료 반복", "start": 0, "depth": -0.1}]}]),
+        live_workout(sets=[{"count": 1, "events": [{"kind": "완료 반복", "start": 0, "torsoLean": 200}]}]),
+        live_workout(sets=[{"count": 1, "events": [{"kind": "완료 반복", "start": 0, "assessment": "good"}]}]),
+        live_workout(sets=[{"count": 1, "events": [{"kind": "완료 반복", "start": 0, "depth": None}]}]),
     ]:
         response = api.request("POST", "/api/v1/workouts", token=token, body=body)
         assert response.status_code == 400, str(body)[:80]
