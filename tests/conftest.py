@@ -19,6 +19,8 @@ from formcheck.db.migrate import migrate
 load_dotenv()
 TEST_DATABASE_URL = os.environ.get("TEST_DATABASE_URL")
 APP = {"x-client-type": "app"}
+# 0005가 약관 문서 목록에 넣는 지금 판입니다.
+AGREEMENTS = {"terms": "2026-12-13", "privacy": "2026-12-13", "over14": True}
 
 
 def make_config(**overrides):
@@ -58,9 +60,10 @@ class Api:
         kwargs = {"json": body} if body is not None else {}
         return self.client.request(method, path, headers=headers, **kwargs)
 
-    def signup(self, username="tester01", password="password123"):
+    def signup(self, username="tester01", password="lift-steady-42"):
         """앱 방식으로 가입해 액세스 토큰과 리프레시 토큰을 받습니다."""
-        response = self.request("POST", "/api/v1/auth/signup", body={"username": username, "password": password}, headers=APP)
+        response = self.request("POST", "/api/v1/auth/signup",
+                                body={"username": username, "password": password, "agreements": AGREEMENTS}, headers=APP)
         assert response.status_code == 201, response.text
         return response.json()
 
@@ -73,7 +76,9 @@ class Api:
 def api(engine):
     # 테스트마다 빈 상태에서 시작합니다. users를 비우면 연결된 토큰과 기록도 함께 삭제됩니다.
     with engine.begin() as connection:
-        connection.execute(text("TRUNCATE users CASCADE"))
+        connection.execute(text("TRUNCATE users, login_attempts CASCADE"))
+        # 테스트가 더한 약관 판을 지웁니다. 0005가 넣은 지금 판만 남깁니다.
+        connection.execute(text("DELETE FROM agreement_documents WHERE version <> DATE '2026-12-13'"))
     with TestClient(create_app(make_config(), engine)) as client:
         yield Api(client, engine)
 

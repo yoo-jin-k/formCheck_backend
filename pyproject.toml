@@ -19,6 +19,7 @@ dependencies = [
 formcheck-api = "formcheck.api.server:main"
 formcheck-migrate = "formcheck.db.migrate:main"
 formcheck-seed-dev = "formcheck.db.seed_dev:main"
+formcheck-cleanup = "formcheck.db.cleanup:main"
 
 [dependency-groups]
 dev = [

@@ -17,11 +17,13 @@ logger = logging.getLogger("formcheck.api")
 class HttpError(Exception):
     """클라이언트에 보여줄 수 있는 오류입니다."""
 
-    def __init__(self, status: int, code: str, message: str):
+    def __init__(self, status: int, code: str, message: str, **extra):
         super().__init__(message)
         self.status = status
         self.code = code
         self.message = message
+        # 클라이언트가 같은 code 안에서 더 나눠 볼 값입니다. 예: WEAK_PASSWORD의 reason
+        self.extra = extra
 
 
 def error_response(status: int, code: str, message: str, **extra) -> JSONResponse:
@@ -40,7 +42,7 @@ def _field_path(location: tuple) -> str:
 def install_error_handlers(app: FastAPI) -> None:
     @app.exception_handler(HttpError)
     async def handle_http_error(request: Request, error: HttpError):
-        return error_response(error.status, error.code, error.message)
+        return error_response(error.status, error.code, error.message, **error.extra)
 
     @app.exception_handler(RequestValidationError)
     async def handle_validation(request: Request, error: RequestValidationError):

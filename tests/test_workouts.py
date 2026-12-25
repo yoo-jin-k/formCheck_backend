@@ -146,9 +146,125 @@ def test_patch_changes_only_the_day_and_per_set_equipment_and_load(api):
     assert api.request("PATCH", f"/api/v1/workouts/{record['id']}", token=token, body={}).status_code == 400
 
 
+def test_only_unmeasured_sets_can_have_their_count_corrected(api):
+    token = api.signup()["accessToken"]
+    record = api.request("POST", "/api/v1/workouts", token=token, body=live_workout()).json()
+    path = f"/api/v1/workouts/{record['id']}"
+
+    def change(first, second):
+        return api.request("PATCH", path, token=token, body={"sets": [first, second]})
+
+    # 측정한 세트의 반복 수를 바꾸려 하면 함께 보낸 수정도 반영하지 않습니다.
+    rejected = change({"count": 11}, {"count": 8})
+    assert rejected.status_code == 400
+    assert rejected.json()["error"]["code"] == "COUNT_NOT_EDITABLE"
+    assert api.request("GET", path, token=token).json()["sets"] == record["sets"]
+
+    # 값이 같으면 화면이 전체를 다시 보낸 것으로 보고 통과시킵니다.
+    sets = change({"count": 10}, {"count": 8}).json()["sets"]
+    assert "manual" not in sets[0]
+    assert (sets[1]["count"], sets[1]["manual"]) == (8, True)
+    assert sets[1]["events"] == record["sets"][1]["events"]
+    # 직접 입력한 값은 다시 고치거나 집계 불가로 되돌릴 수 있습니다.
+    assert change({}, {"count": 7}).json()["sets"][1]["count"] == 7
+    assert change({}, {"count": None}).json()["sets"][1] == record["sets"][1]
+    assert change({}, {"count": -1}).status_code == 400
+
+
+def test_manually_entered_sets_keep_their_mark(api):
+    token = api.signup()["accessToken"]
+    sets = [{"count": 8, "manual": True, "equipment": "맨몸", "events": []}]
+    saved = api.request("POST", "/api/v1/workouts", token=token, body=live_workout(sets=sets))
+    assert saved.status_code == 201
+    assert saved.json()["sets"] == sets
+    sets[0]["manual"] = "yes"
+    assert api.request("POST", "/api/v1/workouts", token=token, body=live_workout(sets=sets)).status_code == 400
+
+
 def test_delete_removes_the_record_once(api):
     token = api.signup()["accessToken"]
     record = api.request("POST", "/api/v1/workouts", token=token, body=live_workout()).json()
     assert api.request("DELETE", f"/api/v1/workouts/{record['id']}", token=token).status_code == 204
     assert api.request("DELETE", f"/api/v1/workouts/{record['id']}", token=token).status_code == 404
+
+
+def test_a_deleted_record_is_hidden_and_not_revived_by_a_resend(api):
+    token = api.signup()["accessToken"]
+    body = live_workout(id=str(uuid.uuid4()))
+    record = api.request("POST", "/api/v1/workouts", token=token, body=body).json()
+    assert record["setsVersion"] == 1
+    assert api.request("DELETE", f"/api/v1/workouts/{record['id']}", token=token).status_code == 204
+    assert api.request("GET", f"/api/v1/workouts/{record['id']}", token=token).status_code == 404
+    assert api.request("PATCH", f"/api/v1/workouts/{record['id']}", token=token, body={"day": "2026-12-01"}).status_code == 404
+    assert api.request("GET", "/api/v1/workouts", token=token).json()["items"] == []
+    # 보내지 못했던 다른 휴대폰이 같은 기록을 다시 보내도 되살리지 않습니다.
+    again = api.request("POST", "/api/v1/workouts", token=token, body=body)
+    assert again.status_code == 410
+    assert again.json()["error"]["code"] == "WORKOUT_DELETED"
+    assert api.sql("SELECT deleted_at IS NOT NULL FROM workouts").scalar() is True
     assert api.request("GET", "/api/v1/workouts/not-a-uuid", token=token).status_code == 404
+
+
+def test_record_mode_compatibility(api):
+    token = api.signup()["accessToken"]
+    body = live_workout()
+    del body["source"]
+    for fields, mode, source in [
+        ({"recordMode": "album"}, "album", "영상 분석"),
+        ({"source": "실시간 코칭"}, "live", "실시간 코칭"),
+        ({"source": "영상 분석", "recordMode": "album"}, "album", "영상 분석"),
+    ]:
+        response = api.request("POST", "/api/v1/workouts", token=token, body=body | fields)
+        assert response.status_code == 201
+        saved = response.json()
+        assert saved["recordMode"] == mode
+        assert saved["source"] == source
+        assert saved["videoRef"] is None
+
+    for fields in [{}, {"recordMode": "manual"}, {"source": "영상 분석", "recordMode": "live"}]:
+        response = api.request("POST", "/api/v1/workouts", token=token, body=body | fields)
+        assert response.status_code == 400
+        assert response.json()["error"]["code"] == "VALIDATION_FAILED"
+
+
+def test_video_ref_round_trip(api):
+    token = api.signup()["accessToken"]
+    ref = {"set": None, "platform": "ios", "deviceId": "install-a", "assetId": "asset-a",
+           "cloudId": "cloud-a", "recordedAt": "2026-12-10T15:20:00+09:00", "durationSeconds": 3.5,
+           "sizeBytes": 100_000_000_000}
+    for refs in [[ref], [], None]:
+        body = live_workout(source="영상 분석", videoRef=refs)
+        response = api.request("POST", "/api/v1/workouts", token=token, body=body)
+        assert response.status_code == 201
+        saved = response.json()
+        assert saved["videoRef"] == (refs or None)
+        fetched = api.request("GET", f"/api/v1/workouts/{saved['id']}", token=token)
+        assert fetched.json() == saved
+
+
+def test_invalid_video_refs_are_rejected(api):
+    token = api.signup()["accessToken"]
+    base = {"set": 1, "platform": "android", "deviceId": "install-b"}
+    ref = base | {"assetId": "asset-b"}
+    for refs in [
+        [base], [ref] * 21, [ref | {"platform": "web"}], [ref | {"unknown": 1}],
+        [ref | {"set": "1"}], [ref | {"set": 21}], [ref | {"sizeBytes": "10"}],
+        [ref | {"durationSeconds": "1.2"}], [ref | {"recordedAt": "2026-12-10T15:20:00"}],
+    ]:
+        response = api.request("POST", "/api/v1/workouts", token=token, body=live_workout(videoRef=refs))
+        assert response.status_code == 400
+        assert response.json()["error"]["code"] == "VALIDATION_FAILED"
+
+
+def test_only_owner_can_replace_or_clear_video_refs(api):
+    token = api.signup()["accessToken"]
+    other = api.signup("tester02")["accessToken"]
+    saved = api.request("POST", "/api/v1/workouts", token=token, body=live_workout()).json()
+    path = f"/api/v1/workouts/{saved['id']}"
+    refs = [{"set": 1, "platform": "android", "deviceId": "install-b", "assetId": "asset-b"}]
+    assert api.request("PATCH", path, token=token, body={"videoRef": refs}).json()["videoRef"] == refs
+    clear = {"videoRef": None}
+    assert api.request("PATCH", path, token=other, body=clear).status_code == 404
+    assert api.request("PATCH", path, token=token, body={"day": "2026-12-11"}).json()["videoRef"] == refs
+    assert api.request("PATCH", path, token=token, body=clear).json()["videoRef"] is None
+    assert api.request("GET", path, token=token).json()["videoRef"] is None

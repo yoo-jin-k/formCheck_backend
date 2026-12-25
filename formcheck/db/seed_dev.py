@@ -32,11 +32,13 @@ def main() -> None:
             identity = db.scalar(
                 select(AuthIdentity).where(AuthIdentity.provider == "password", AuthIdentity.subject == username)
             )
+            # 로컬 개발 계정은 관리자 기능을 시험할 수 있게 admin으로 둡니다. 운영 DB에는 이 명령을 쓰지 않습니다.
             if identity:
                 identity.password_hash = password_hash
+                db.get(User, identity.user_id).role = "admin"
                 message = f"테스트 계정 {username}의 비밀번호를 다시 설정했습니다."
             else:
-                user = User()
+                user = User(role="admin")
                 db.add(user)
                 db.flush()
                 db.add(AuthIdentity(user_id=user.id, provider="password", subject=username, password_hash=password_hash))

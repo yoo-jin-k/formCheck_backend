@@ -9,10 +9,10 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy import Engine, text
 
-from formcheck.api.deps import DbDep, RateLimiter
+from formcheck.api.deps import DbDep, LoginGuard, RateLimiter
 from formcheck.api.errors import install_error_handlers
 from formcheck.api.middleware import BodySizeLimit, SecurityHeaders
-from formcheck.api.routes import auth, workouts
+from formcheck.api.routes import auth, exercises, routines, workouts
 from formcheck.config import Config
 from formcheck.db import create_db_engine, create_session_factory
 
@@ -44,6 +44,7 @@ def create_app(config: Config, engine: Engine | None = None) -> FastAPI:
     app.state.config = config
     app.state.session_factory = create_session_factory(engine)
     app.state.auth_limiter = RateLimiter(config.auth_rate_limit)
+    app.state.login_guard = LoginGuard(config.login_lock, app.state.session_factory, config.jwt_secret)
 
     # 나중에 추가한 미들웨어가 바깥쪽에서 먼저 실행됩니다. 보안 헤더는 413과 CORS 사전 요청 응답에도 붙습니다.
     app.add_middleware(BodySizeLimit, max_bytes=MAX_BODY_BYTES)
@@ -64,5 +65,7 @@ def create_app(config: Config, engine: Engine | None = None) -> FastAPI:
         return {"status": "ok"}
 
     app.include_router(auth.router, prefix="/api/v1")
+    app.include_router(exercises.router, prefix="/api/v1")
     app.include_router(workouts.router, prefix="/api/v1")
+    app.include_router(routines.router, prefix="/api/v1")
     return app

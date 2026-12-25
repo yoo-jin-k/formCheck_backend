@@ -12,7 +12,11 @@ import uuid
 from datetime import date
 from typing import Annotated, Any, Literal
 
-from pydantic import AfterValidator, AwareDatetime, BaseModel, Field, StringConstraints, model_validator
+from fastapi import Depends, Query
+from pydantic import AfterValidator, AwareDatetime, BaseModel, Field, StrictBool, StringConstraints, model_validator
+
+from formcheck.api.errors import HttpError
+from formcheck.equipment import SEARCH_CODES
 
 _DAY = re.compile(r"\d{4}-\d{2}-\d{2}")
 
@@ -45,10 +49,37 @@ Assessment = Literal["within", "outside", "hold"]
 EventKind = Literal["완료 반복", "판단 보류", "깊이 경고"]
 Equipment = Literal["맨몸", "덤벨", "바벨", "케틀벨", "머신", "기타"]
 Source = Literal["영상 분석", "실시간 코칭"]
+RecordMode = Literal["album", "live"]
+SOURCE_BY_MODE: dict[RecordMode, Source] = {"album": "영상 분석", "live": "실시간 코칭"}
+MODE_BY_SOURCE = {source: mode for mode, source in SOURCE_BY_MODE.items()}
 
 
 def _int(low: int, high: int):
     return Annotated[int, Field(strict=True, ge=low, le=high)]
+
+
+class VideoRef(BaseModel, extra="forbid"):
+    # 앨범에서 가져온 영상은 세트 번호가 없어 null로 받습니다.
+    set: _int(1, 20) | None
+    platform: Literal["ios", "android"]
+    # 앱 설치 때 만든 무작위 값만 사용하며 하드웨어 고유 번호는 받지 않습니다.
+    deviceId: Annotated[str, Field(min_length=1, max_length=64)]
+    # 파일 경로 대신 사진첩의 영상 번호를 보관합니다.
+    assetId: Annotated[str, Field(min_length=1, max_length=512)]
+    cloudId: Annotated[str, Field(min_length=1, max_length=512)] = None  # type: ignore[assignment]
+    recordedAt: AwareDatetime = None  # type: ignore[assignment]
+    durationSeconds: Seconds = None  # type: ignore[assignment]
+    sizeBytes: _int(0, 100_000_000_000) = None  # type: ignore[assignment]
+
+
+VideoRefs = Annotated[list[VideoRef], Field(max_length=20)]
+
+
+def video_refs_to_json(refs: VideoRefs | None) -> list[dict[str, Any]] | None:
+    """빈 목록도 참조 없음으로 처리하고 촬영 시각은 시간대를 포함한 ISO 문자열로 저장합니다."""
+    if not refs:
+        return None
+    return [item.model_dump(mode="json", exclude_unset=True) for item in refs]
 
 
 class Event(BaseModel):
@@ -68,6 +99,8 @@ class Event(BaseModel):
 class WorkoutSet(BaseModel):
     # 준비 상태에서 끝난 세트는 집계 불가(null)로 저장됩니다. 0회와 구분합니다.
     count: _int(0, 1000) | None
+    # 사용자가 반복 수를 직접 입력한 세트입니다. 측정한 세트와 구분해 나중에 고칠 수 있게 합니다.
+    manual: StrictBool = None  # type: ignore[assignment]
     events: Annotated[list[Event], Field(max_length=2000)] = []
     equipment: Equipment = None  # type: ignore[assignment]
     loadKg: LoadKg | None = None
@@ -87,25 +120,60 @@ class CreateWorkoutBody(BaseModel):
     createdAt: AwareDatetime = None  # type: ignore[assignment]
     day: Day
     exercise: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=40)]
-    source: Source
+    source: Source = None  # type: ignore[assignment]
+    recordMode: RecordMode = None  # type: ignore[assignment]
+    videoRef: VideoRefs | None = None
+    # 루틴으로 한 운동이면 그 루틴의 ID입니다.
+    routineId: uuid.UUID | None = None
     targetSets: _int(1, 20) | None = None
     targetReps: _int(1, 100) | None = None
     sets: Annotated[list[WorkoutSet], Field(min_length=1, max_length=20)]
 
+    @model_validator(mode="after")
+    def _resolve_record_mode(self):
+        # 이전 앱은 한국어 이름만 보내므로 저장 전에 코드로 변환합니다.
+        if self.recordMode is None:
+            if self.source is None:
+                raise ValueError("기록 방식이 필요합니다.")
+            self.recordMode = MODE_BY_SOURCE[self.source]
+        elif self.source is not None and SOURCE_BY_MODE[self.recordMode] != self.source:
+            raise ValueError("기록 방식이 서로 다릅니다.")
+        return self
+
 
 class SetChange(BaseModel):
+    # 측정하지 못한 세트에만 쓸 수 있고, 그 판단은 저장된 기록을 보는 라우터가 합니다. null은 집계 불가로 되돌립니다.
+    count: _int(0, 1000) | None = None
     equipment: Equipment = None  # type: ignore[assignment]
     loadKg: LoadKg | None = None
 
 
 class UpdateWorkoutBody(BaseModel):
-    """수정은 운동 날짜와 세트별 장비, 중량만 허용합니다. 반복 수와 관찰 이벤트는 분석 결과이므로 바꾸지 않습니다."""
+    """운동 날짜와 세트별 장비, 중량을 수정합니다.
 
+    측정한 반복 수와 관찰 이벤트는 분석 결과이므로 바꾸지 않고, 측정하지 못한 세트의 반복 수만 고칠 수 있습니다.
+    """
+
+    videoRef: VideoRefs | None = None
     day: Day = None  # type: ignore[assignment]
     sets: Annotated[list[SetChange], Field(max_length=20)] = None  # type: ignore[assignment]
 
     @model_validator(mode="after")
     def _has_change(self):
-        if self.day is None and self.sets is None:
+        if self.day is None and self.sets is None and "videoRef" not in self.model_fields_set:
             raise ValueError("수정할 항목이 없습니다.")
         return self
+
+
+def equipment_filter(equipment: Annotated[list[str] | None, Query()] = None) -> list[str]:
+    """종목과 기록 검색에서 같은 별칭을 허용하고 잘못된 값이 하나라도 있으면 요청을 거부합니다."""
+    codes = set()
+    for value in equipment or []:
+        code = SEARCH_CODES.get(value.strip().lower())
+        if code is None:
+            raise HttpError(400, "UNKNOWN_EQUIPMENT", "지원하지 않는 기구입니다. 기구 이름을 확인해 주세요.")
+        codes.add(code)
+    return sorted(codes)
+
+
+EquipmentFilter = Annotated[list[str], Depends(equipment_filter)]

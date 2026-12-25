@@ -1,7 +1,8 @@
 """계정 요청의 입력 검증 규칙입니다."""
 
 import re
-from typing import Annotated
+from datetime import date
+from typing import Annotated, Literal
 
 from pydantic import AfterValidator, BaseModel, BeforeValidator, Field
 
@@ -24,9 +25,19 @@ NewUsername = Annotated[str, BeforeValidator(_normalize), AfterValidator(_check_
 NewPassword = Annotated[str, Field(min_length=8, max_length=128)]
 
 
+class Agreements(BaseModel):
+    """가입 화면에서 동의한 약관의 시행일과 만 14세 이상 확인입니다."""
+
+    terms: date
+    privacy: date
+    over14: Literal[True]
+
+
 class SignupBody(BaseModel):
     username: NewUsername
     password: NewPassword
+    # 앱에서는 필수이고 라우터가 검사합니다. 웹 가입 화면에는 아직 동의 항목이 없어 생략할 수 있습니다.
+    agreements: Agreements | None = None
 
 
 class LoginBody(BaseModel):
@@ -43,6 +54,13 @@ class RefreshBody(BaseModel):
     """앱은 본문으로, 웹은 httpOnly 쿠키로 리프레시 토큰을 보냅니다. 웹은 본문 없이 요청합니다."""
 
     refreshToken: Annotated[str, Field(min_length=20, max_length=200)] | None = None
+
+
+class ChangePasswordBody(BaseModel):
+    """지금 비밀번호는 로그인처럼 길이 규칙을 다시 검사하지 않고, 새 비밀번호에만 가입 규칙을 적용합니다."""
+
+    currentPassword: Annotated[str, Field(min_length=1, max_length=128)]
+    newPassword: NewPassword
 
 
 class DeleteAccountBody(BaseModel):
