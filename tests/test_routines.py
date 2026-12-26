@@ -36,6 +36,22 @@ def test_a_routine_keeps_its_exercises_in_order_and_empty_values_stay_empty(api)
     assert api.request("GET", "/api/v1/routines", token=token).json()["items"] == [body]
 
 
+def test_bodyweight_routine_keeps_exercise_keys_and_targets(api):
+    """반복 목표와 버티기 목표를 함께 저장해도 조회 시 순서와 값이 유지되는지 확인합니다."""
+    token = api.signup()["accessToken"]
+    body = routine(name="맨몸 운동", items=[
+        {"exercise": "점핑잭", "targetSets": 3, "targetReps": 30},
+        {"exercise": "윗몸일으키기", "targetSets": 3, "targetReps": 15},
+        {"exercise": "사이드 플랭크", "targetSets": 2, "targetReps": 60},
+    ])
+    created = api.request("POST", "/api/v1/routines", token=token, body=body)
+    assert created.status_code == 201, created.text
+    saved = api.request("GET", "/api/v1/routines", token=token).json()["items"][0]
+    assert [(item["exerciseKey"], item["targetReps"]) for item in saved["items"]] == [
+        ("jumpingjack", 30), ("situp", 15), ("sideplank", 60),
+    ]
+
+
 def test_sending_the_same_routine_id_again_does_not_make_a_copy(api):
     token = api.signup()["accessToken"]
     routine_id = str(uuid.uuid4())

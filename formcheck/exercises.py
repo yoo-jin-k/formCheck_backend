@@ -14,8 +14,11 @@ EXERCISES: dict[str, str] = {
     "bridge": "힙 브리지",
     "calf": "카프 레이즈",
     "press": "오버헤드 프레스",
-    # 플랭크 기록의 count와 target_reps는 반복 수가 아니라 버틴 시간(초)입니다.
+    # 플랭크와 사이드 플랭크는 버티기 종목이므로 count와 target_reps에 시간을 초 단위로 담습니다.
     "plank": "플랭크",
+    "jumpingjack": "점핑잭",
+    "situp": "윗몸일으키기",
+    "sideplank": "사이드 플랭크",
 }
 
 # 앱과 웹이 기록에 저장하는 이름입니다. 이름을 통일하기 전에 저장한 예전 이름도 받습니다.
@@ -33,6 +36,9 @@ _NAMES: dict[str, str] = {
     "카프 레이즈": "calf",
     "오버헤드 프레스": "press",
     "플랭크": "plank",
+    "점핑잭": "jumpingjack",
+    "윗몸일으키기": "situp",
+    "사이드 플랭크": "sideplank",
 }
 
 

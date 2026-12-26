@@ -78,11 +78,18 @@ def test_active_exercises_by_equipment(api):
     assert [item["key"] for item in items] == list(EXERCISES)
     assert set(items[0]) == {"key", "name", "judgesForm", "equipment"}
     assert items[0]["equipment"] == ["bodyweight", "barbell", "dumbbell", "kettlebell"]
+    assert items[-3:] == [
+        {"key": "jumpingjack", "name": "점핑잭", "judgesForm": False, "equipment": ["bodyweight"]},
+        {"key": "situp", "name": "윗몸일으키기", "judgesForm": False, "equipment": ["bodyweight"]},
+        {"key": "sideplank", "name": "사이드 플랭크", "judgesForm": False, "equipment": ["bodyweight"]},
+    ]
     api.sql("UPDATE exercises SET active = false WHERE key = 'squat'")
     try:
         path = EXERCISES_URL + "?" + urlencode({"equipment": ["맨손", "machine"]}, doseq=True)
         rows = api.request("GET", path, token=token).json()["items"]
-        assert [row["key"] for row in rows] == ["bench", "pushup", "lunge", "bridge", "calf", "press", "plank"]
+        assert [row["key"] for row in rows] == [
+            "bench", "pushup", "lunge", "bridge", "calf", "press", "plank", "jumpingjack", "situp", "sideplank",
+        ]
     finally:
         api.sql("UPDATE exercises SET active = true WHERE key = 'squat'")
 

@@ -84,6 +84,24 @@ def test_workouts_return_the_exercise_code_and_unknown_names_are_rejected(api):
     assert unknown.json()["error"]["code"] == "UNKNOWN_EXERCISE"
 
 
+@pytest.mark.parametrize(("name", "key", "target", "count"), [
+    ("점핑잭", "jumpingjack", 30, 32),
+    ("윗몸일으키기", "situp", 15, 12),
+    # 실제 버틴 시간은 목표 시간의 상한인 100초를 넘을 수 있습니다.
+    ("사이드 플랭크", "sideplank", 100, 104),
+])
+def test_bodyweight_workout_keeps_target_and_count(api, name, key, target, count):
+    token = api.signup()["accessToken"]
+    body = live_workout(exercise=name, targetSets=1, targetReps=target,
+                        sets=[{"count": count, "equipment": "맨몸", "loadKg": 0, "events": []}])
+    created = api.request("POST", "/api/v1/workouts", token=token, body=body)
+    assert created.status_code == 201, created.text
+    saved = created.json()
+    assert saved["exerciseKey"] == key
+    assert saved["targetReps"] == target
+    assert saved["sets"][0]["count"] == count
+
+
 def test_a_plank_record_keeps_held_seconds_as_count(api):
     # 플랭크는 count에 버틴 초, targetReps에 목표 초를 담습니다. 목표 범위(1~100)를 넘는 버틴 시간도 저장합니다.
     token = api.signup()["accessToken"]
